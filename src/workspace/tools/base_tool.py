@@ -1,4 +1,5 @@
 import inspect
+import json
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -46,6 +47,20 @@ def convert_param_type(value: str, expected_type: str) -> Any:
         if match:
             type_name = match.group(1).lower()
 
+    # 字符串列表接受 JSON 数组或每行一项. 正则表达式中的逗号和方括号应保留.
+    normalized_type = type_name.replace("typing.", "").replace(" ", "")
+    if normalized_type in ("list[str]", "list[str]|none", "none|list[str]", "optional[list[str]]"):
+        value = value.strip()
+        if value.startswith("[") and value.endswith("]"):
+            try:
+                items = json.loads(value)
+            except json.JSONDecodeError:
+                pass
+            else:
+                if all(isinstance(item, str) for item in items):
+                    return items
+        return [line.strip() for line in value.splitlines() if line.strip()]
+
     # 类型转换
     if type_name in ("int", "integer"):
         try:
@@ -62,8 +77,6 @@ def convert_param_type(value: str, expected_type: str) -> Any:
     elif type_name in ("list", "tuple"):
         # 简单列表解析 [1,2,3] 或 ["a","b"]
         if value.startswith("[") and value.endswith("]"):
-            import json
-
             try:
                 return json.loads(value)
             except json.JSONDecodeError:
@@ -76,8 +89,6 @@ def convert_param_type(value: str, expected_type: str) -> Any:
     elif type_name in ("dict", "dictionary"):
         # 简单字典解析 {"key":"value"}
         if value.startswith("{") and value.endswith("}"):
-            import json
-
             try:
                 return json.loads(value)
             except json.JSONDecodeError:
@@ -166,9 +177,9 @@ class BaseTool:
 
         converted = {}
         for param_name, param_value in kwargs.items():
-            if param_name in self.params:
+            if param_name in self.params and isinstance(param_value, str):
                 expected_type = self.params[param_name].get("annotation", "Any")
-                converted[param_name] = convert_param_type(str(param_value), expected_type)
+                converted[param_name] = convert_param_type(param_value, expected_type)
             else:
                 converted[param_name] = param_value
 
